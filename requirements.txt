@@ -1,0 +1,8 @@
+streamlit
+pypdf
+sentence-transformers==3.4.1
+faiss-cpu
+transformers==4.46.3
+torch
+numpy
+sentencepiece
