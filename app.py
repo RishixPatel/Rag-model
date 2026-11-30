@@ -2,10 +2,14 @@
 import streamlit as st
 import faiss
 import io
+import uuid
+from datetime import datetime, timezone
 
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 from transformers import pipeline
+
+from database.mongodb import files_collection
 
 
 # loading of embedding model and llm for response
@@ -22,12 +26,12 @@ def load_llm():
     )
 
 
-# storing the chunks in the chunks list 
+# storing the chunks in the chunks list
 def chunk_text(text, chunk_size=800, overlap=80):
     chunks = []
     start = 0
 
-    #iterating the whole file and divide the file into chunks of size 800
+    # iterating the whole file and divide the file into chunks of size 800
     while start < len(text):
         chunk = text[start:start + chunk_size].strip()
 
@@ -40,12 +44,15 @@ def chunk_text(text, chunk_size=800, overlap=80):
 
 
 # opening the pdf and storing page number along with chunks
-def process_pdf(pdf_bytes):
+def process_pdf(pdf_bytes, filename):
     pdf = PdfReader(io.BytesIO(pdf_bytes))
     all_chunks = []
+    full_text_pages = []
 
     for page_number, page in enumerate(pdf.pages, start=1):
         page_text = page.extract_text() or ""
+
+        full_text_pages.append(page_text)
 
         for chunk in chunk_text(page_text):
             all_chunks.append({
@@ -55,6 +62,17 @@ def process_pdf(pdf_bytes):
 
     if not all_chunks:
         return [], None
+
+    # storing extracted PDF information in MongoDB
+    resume_document = {
+        "resume_id": str(uuid.uuid4()),
+        "filename": filename,
+        "full_text": "\n".join(full_text_pages),
+        "chunks": all_chunks,
+        "uploaded_at": datetime.now(timezone.utc)
+    }
+
+    files_collection.insert_one(resume_document)
 
     # loading the embedding model and storing vectors in faiss
     model = load_embedding_model()
@@ -141,8 +159,7 @@ def answer_question(question, all_chunks, index):
     return answer, retrieved_chunks
 
 
-
-#frontend part whihc user will see
+# frontend part which user will see
 st.title("PDF Question Answering Platform")
 
 uploaded_file = st.file_uploader(
@@ -163,7 +180,10 @@ if uploaded_file:
     if st.button("Process PDF"):
 
         try:
-            chunks, index = process_pdf(pdf_bytes)
+            chunks, index = process_pdf(
+                pdf_bytes,
+                uploaded_file.name
+            )
 
             if index is None:
                 st.error("No readable text found in PDF.")

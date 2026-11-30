@@ -6,3 +6,5 @@ transformers==4.46.3
 torch
 numpy
 sentencepiece
+pymongo
+python-dotenv
